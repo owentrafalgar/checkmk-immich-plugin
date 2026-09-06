@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Special agent for Immich - fetches storage, jobs, version and statistics."""
+import argparse
+import json
+import sys
+import ssl
+import urllib.request
+
+
+def parse_arguments(argv):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("hostname")
+    parser.add_argument("--port", type=int, default=2283)
+    parser.add_argument("--protocol", choices=["http", "https"], default="http")
+    parser.add_argument("--api-key", required=True)
+    parser.add_argument("--no-cert-check", action="store_true")
+    return parser.parse_args(argv)
+
+
+def fetch(base_url, path, api_key, ctx):
+    req = urllib.request.Request(
+        f"{base_url}{path}",
+        headers={"x-api-key": api_key, "Accept": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def main(argv=None):
+    args = parse_arguments(argv or sys.argv[1:])
+    base_url = f"{args.protocol}://{args.hostname}:{args.port}/api"
+
+    ctx = None
+    if args.protocol == "https" and args.no_cert_check:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+
+    endpoints = {
+        "immich_storage": "/server/storage",
+        "immich_jobs": "/jobs",
+        "immich_statistics": "/server/statistics",
+    }
+
+    for section, path in endpoints.items():
+        print(f"<<<{section}:sep(0)>>>")
+        try:
+            data = fetch(base_url, path, args.api_key, ctx)
+            print(json.dumps(data))
+        except Exception as exc:
+            print(json.dumps({"error": str(exc)}))
+
+    print("<<<immich_version:sep(0)>>>")
+    try:
+        version_check = fetch(base_url, "/server/version-check", args.api_key, ctx)
+        about = fetch(base_url, "/server/about", args.api_key, ctx)
+        print(json.dumps({
+            "latest": version_check.get("releaseVersion"),
+            "current": about.get("version"),
+        }))
+    except Exception as exc:
+        print(json.dumps({"error": str(exc)}))
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
