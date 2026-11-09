@@ -1,5 +1,16 @@
 import json
-from cmk.agent_based.v2 import AgentSection, CheckPlugin, Metric, Result, Service, State, StringTable
+
+from cmk.agent_based.v2 import (
+    AgentSection,
+    CheckPlugin,
+    Metric,
+    Result,
+    Service,
+    State,
+    StringTable,
+    check_levels,
+    render,
+)
 
 
 def parse_immich_storage(string_table: StringTable):
@@ -27,19 +38,33 @@ def check_immich_storage(params, section):
         yield Result(state=State.UNKNOWN, summary=f"Could not reach Immich API: {error_msg}")
         return
 
-    pct = section["diskUsagePercentage"]
-    avail = section["diskAvailable"]
-    size = section["diskSize"]
-    warn, crit = params["levels"]
+    yield from check_levels(
+        section["diskUsagePercentage"],
+        levels_upper=params["levels"],
+        metric_name="immich_storage_used_percent",
+        render_func=render.percent,
+        label="Used",
+        boundaries=(0.0, 100.0),
+    )
 
-    state = State.OK
-    if pct >= crit:
-        state = State.CRIT
-    elif pct >= warn:
-        state = State.WARN
+    used = section.get("diskUseRaw")
+    size = section.get("diskSizeRaw")
+    avail = section.get("diskAvailableRaw")
+    if used is None or size is None or avail is None:
+        # Very old Immich versions without the *Raw fields
+        yield Result(
+            state=State.OK,
+            summary=f"{section.get('diskAvailable')} free of {section.get('diskSize')}",
+        )
+        return
 
-    yield Result(state=state, summary=f"{pct}% used, {avail} free of {size}")
-    yield Metric("immich_storage_used_percent", pct, levels=(warn, crit))
+    yield Result(
+        state=State.OK,
+        summary=f"{render.bytes(used)} of {render.bytes(size)}, {render.bytes(avail)} free",
+    )
+    yield Metric("immich_storage_used_bytes", used, boundaries=(0, size))
+    yield Metric("immich_storage_size_bytes", size)
+    yield Metric("immich_storage_available_bytes", avail)
 
 
 check_plugin_immich_storage = CheckPlugin(
@@ -48,6 +73,6 @@ check_plugin_immich_storage = CheckPlugin(
     service_name="Immich Storage",
     discovery_function=discover_immich_storage,
     check_function=check_immich_storage,
-    check_default_parameters={"levels": (80.0, 90.0)},
+    check_default_parameters={"levels": ("fixed", (80.0, 90.0))},
     check_ruleset_name="immich_storage",
 )

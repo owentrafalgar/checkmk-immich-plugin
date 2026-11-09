@@ -1,4 +1,4 @@
-from cmk.rulesets.v1 import Title
+from cmk.rulesets.v1 import Help, Title
 from cmk.rulesets.v1.form_specs import (
     BooleanChoice,
     DefaultValue,
@@ -10,21 +10,32 @@ from cmk.rulesets.v1.form_specs import (
     SingleChoiceElement,
     String,
     migrate_to_password,
+    validators,
 )
 from cmk.rulesets.v1.rule_specs import SpecialAgent, Topic
 
 
 def _parameter_form() -> Dictionary:
     return Dictionary(
+        help_text=Help(
+            "Monitors an Immich server via its REST API. The API key needs the permissions "
+            "server.storage, server.statistics, server.about, server.versionCheck and "
+            "queue.read (or job.read on older servers). Statistics and queues are "
+            "admin-only endpoints, so the key must belong to an admin user."
+        ),
         elements={
             "hostname": DictElement(
                 parameter_form=String(
                     title=Title("Hostname or IP address"),
-                    help_text=Title("If not set, the Checkmk host name/IP is used."),
+                    help_text=Help("If not set, the IP address of the Checkmk host is used."),
                 )
             ),
             "port": DictElement(
-                parameter_form=Integer(title=Title("Port"), prefill=DefaultValue(2283))
+                parameter_form=Integer(
+                    title=Title("Port"),
+                    prefill=DefaultValue(2283),
+                    custom_validate=(validators.NetworkPort(),),
+                )
             ),
             "protocol": DictElement(
                 parameter_form=SingleChoice(
@@ -49,7 +60,7 @@ def _parameter_form() -> Dictionary:
                     prefill=DefaultValue(False),
                 )
             ),
-        }
+        },
     )
 
 

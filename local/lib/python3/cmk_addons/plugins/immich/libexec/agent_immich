@@ -1,33 +1,95 @@
 #!/usr/bin/env python3
-"""Special agent for Immich - fetches storage, jobs, version and statistics."""
+"""Special agent for Immich - fetches storage, queues, version and statistics.
+
+Each section is emitted as a single JSON line (sep(0)). If an API call fails,
+the section contains {"error": "<message>"} so the check plugins can report it.
+"""
 import argparse
 import json
-import sys
 import ssl
+import sys
+import urllib.error
 import urllib.request
+
+from cmk.password_store.v1_unstable import parser_add_secret_option, resolve_secret_option
+
+API_KEY_OPT = "api_key"
 
 
 def parse_arguments(argv):
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("hostname")
     parser.add_argument("--port", type=int, default=2283)
     parser.add_argument("--protocol", choices=["http", "https"], default="http")
-    parser.add_argument("--api-key", required=True)
     parser.add_argument("--no-cert-check", action="store_true")
+    parser.add_argument("--timeout", type=int, default=10)
+    # Adds the mutually exclusive options --api-key (plain text) and
+    # --api-key-id (reference into the Checkmk password store).
+    parser_add_secret_option(parser, long="--api-key", help="Immich API key", required=True)
     return parser.parse_args(argv)
 
 
-def fetch(base_url, path, api_key, ctx):
-    req = urllib.request.Request(
-        f"{base_url}{path}",
-        headers={"x-api-key": api_key, "Accept": "application/json"},
-    )
-    with urllib.request.urlopen(req, timeout=10, context=ctx) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+class ImmichClient:
+    def __init__(self, base_url, api_key, ctx, timeout):
+        self._base_url = base_url
+        self._api_key = api_key
+        self._ctx = ctx
+        self._timeout = timeout
+
+    def get(self, path):
+        req = urllib.request.Request(
+            f"{self._base_url}{path}",
+            headers={"x-api-key": self._api_key, "Accept": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=self._timeout, context=self._ctx) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+
+def _error(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        return {"error": f"HTTP {exc.code} {exc.reason}"}
+    return {"error": str(exc)}
+
+
+def fetch_queues(client):
+    """Return queue statistics as {queue_name: {...counts, "isPaused": bool}}.
+
+    Uses GET /queues (Immich >= 2.4) and falls back to the deprecated
+    GET /jobs endpoint for older servers.
+    """
+    try:
+        queues = client.get("/queues")
+    except urllib.error.HTTPError as exc:
+        if exc.code != 404:
+            raise
+        legacy = client.get("/jobs")
+        return {
+            name: {**data.get("jobCounts", {}), "isPaused": data.get("queueStatus", {}).get("isPaused", False)}
+            for name, data in legacy.items()
+        }
+    return {
+        q["name"]: {**q.get("statistics", {}), "isPaused": q.get("isPaused", False)}
+        for q in queues
+    }
+
+
+def fetch_version(client):
+    about = client.get("/server/about")
+    result = {"current": about.get("version"), "latest": None}
+    # The version check may fail or be disabled in Immich; that must not hide
+    # the currently running version.
+    try:
+        check = client.get("/server/version-check")
+        result["latest"] = check.get("releaseVersion")
+        result["checked_at"] = check.get("checkedAt")
+    except Exception as exc:  # pylint: disable=broad-except
+        result["latest_error"] = _error(exc)["error"]
+    return result
 
 
 def main(argv=None):
-    args = parse_arguments(argv or sys.argv[1:])
+    args = parse_arguments(sys.argv[1:] if argv is None else argv)
+    api_key = resolve_secret_option(args, API_KEY_OPT).reveal()
     base_url = f"{args.protocol}://{args.hostname}:{args.port}/api"
 
     ctx = None
@@ -36,30 +98,22 @@ def main(argv=None):
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
 
-    endpoints = {
-        "immich_storage": "/server/storage",
-        "immich_jobs": "/jobs",
-        "immich_statistics": "/server/statistics",
+    client = ImmichClient(base_url, api_key, ctx, args.timeout)
+
+    sections = {
+        "immich_storage": lambda: client.get("/server/storage"),
+        "immich_jobs": lambda: fetch_queues(client),
+        "immich_statistics": lambda: client.get("/server/statistics"),
+        "immich_version": lambda: fetch_version(client),
     }
 
-    for section, path in endpoints.items():
+    for section, fetcher in sections.items():
         print(f"<<<{section}:sep(0)>>>")
         try:
-            data = fetch(base_url, path, args.api_key, ctx)
-            print(json.dumps(data))
-        except Exception as exc:
-            print(json.dumps({"error": str(exc)}))
-
-    print("<<<immich_version:sep(0)>>>")
-    try:
-        version_check = fetch(base_url, "/server/version-check", args.api_key, ctx)
-        about = fetch(base_url, "/server/about", args.api_key, ctx)
-        print(json.dumps({
-            "latest": version_check.get("releaseVersion"),
-            "current": about.get("version"),
-        }))
-    except Exception as exc:
-        print(json.dumps({"error": str(exc)}))
+            data = fetcher()
+        except Exception as exc:  # pylint: disable=broad-except
+            data = _error(exc)
+        print(json.dumps(data))
 
     return 0
 
