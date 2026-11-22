@@ -19,9 +19,9 @@ Graphs and perfometers are included for all metrics.
 
 ## Requirements
 
-- Checkmk >= 2.5.0 (the agent uses the `cmk.password_store` API introduced in 2.5.0)
+- Checkmk >= 2.5.0p12 (the agent uses the `cmk.password_store` API introduced in 2.5.0)
 - Immich >= 2.4 recommended (uses `GET /api/queues`; older servers fall back to the
-  deprecated `GET /api/jobs`). Tested against Immich v3.3.
+  deprecated `GET /api/jobs`). Tested against Immich v3.3 and v3.4 (Checkmk 2.5.0p18).
 - An Immich API key of an **admin** user (Immich -> Account Settings -> API Keys) with
   at least these permissions:
   `server.storage`, `server.statistics`, `server.about`, `server.versionCheck`,
