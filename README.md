@@ -1,85 +1,160 @@
-# checkmk-immich-plugin
+# Immich monitoring for Checkmk
 
-A Checkmk special agent plugin for monitoring [Immich](https://immich.app/) instances via
-its REST API.
+A Checkmk special agent that monitors a self-hosted [Immich](https://immich.app/) photo
+server through its REST API: storage usage, background job queues, available updates and
+library statistics. Graphs and perfometers are included.
 
-## What it monitors
+No agent is needed on the Immich host. Checkmk queries the Immich API directly with an
+API key.
 
-- **Immich Storage** - disk usage percentage plus used/free/total bytes
-  (configurable thresholds, default WARN 80 % / CRIT 90 %)
-- **Immich Job \<name\>** - one service per background queue (thumbnail generation,
-  metadata extraction, facial recognition, etc.), reporting active/waiting/failed/delayed
-  counts and whether the queue is paused (configurable thresholds per queue,
-  defaults: failed WARN 1 / CRIT 10, waiting WARN 100 / CRIT 1000)
-- **Immich Version** - running version vs. latest release reported by Immich's own
-  version check (WARN if an update is available)
-- **Immich Statistics** - total photo/video counts and library size
+## Services
 
-Graphs and perfometers are included for all metrics.
+| Service | What it shows | Default state logic |
+|---|---|---|
+| **Immich Storage** | Disk usage of the Immich library volume in % and bytes (used / free / total) | WARN at 80 %, CRIT at 90 % |
+| **Immich Job \<queue\>** | One service per background queue (Thumbnail Generation, Metadata Extraction, Facial Recognition, Smart Search, ...): active, waiting, delayed and failed jobs, paused state | Failed: WARN at 1, CRIT at 10. Waiting: WARN at 100, CRIT at 1000 |
+| **Immich Version** | Running version and the latest release reported by Immich's built-in version check | WARN if a newer release is available |
+| **Immich Statistics** | Number of photos and videos, total library size | Always OK (informational, with metrics) |
+
+Example output:
+
+    Immich Storage                  Used: 62.46%, 312 GiB of 500 GiB, 188 GiB free
+    Immich Job Thumbnail Generation Failed: 0, Waiting: 0, Active: 0, Delayed: 0
+    Immich Version                  Version: v3.4.2, Up to date
+    Immich Statistics               12749 photos, 290 videos, 85.8 GiB total
+
+If the Immich API is unreachable or the API key is rejected, the services go UNKNOWN and
+show the error (for example `HTTP 401 Unauthorized`).
 
 ## Requirements
 
-- Checkmk >= 2.5.0p12 (the agent uses the `cmk.password_store` API introduced in 2.5.0)
-- Immich >= 2.4 recommended (uses `GET /api/queues`; older servers fall back to the
-  deprecated `GET /api/jobs`). Tested against Immich v3.3 and v3.4 (Checkmk 2.5.0p18).
-- An Immich API key of an **admin** user (Immich -> Account Settings -> API Keys) with
-  at least these permissions:
-  `server.storage`, `server.statistics`, `server.about`, `server.versionCheck`,
-  `queue.read` (or `job.read` for Immich < 2.4)
+- Checkmk **2.5.0p12** or newer (Community and commercial editions). The agent uses the
+  `cmk.password_store` API introduced in 2.5.0.
+- Immich **2.4** or newer recommended. The plugin uses `GET /api/queues`; older servers
+  automatically fall back to the deprecated `GET /api/jobs`.
+- Tested with Immich v3.3 and v3.4 on Checkmk 2.5.0p18 and 2.5.0p22.
 
 ## Installation
 
-1. Build the `.mkp` (see below) or download it from the Releases page, if available.
-2. In Checkmk: **Setup -> Extension packages -> Upload package**, select the `.mkp` file.
-3. Set up the special agent: **Setup -> Agents -> Other integrations -> Immich**, create a
-   rule with your Immich instance's hostname/IP (defaults to the host's IP address),
-   port (default 2283), protocol, and API key.
-4. Run **Service discovery** on the host.
+1. Download the `.mkp` file from the Checkmk Exchange or from the
+   [GitHub releases](https://github.com/owentrafalgar/checkmk-immich-plugin/releases).
+2. Install it as the site user on the command line:
 
-Thresholds can be adjusted under **Setup -> Services -> Service monitoring rules ->
-Immich storage usage / Immich job queues**.
+       mkp add immich-<version>.mkp
+       mkp enable immich <version>
 
-The API key is passed to the agent as a reference to the Checkmk password store, so it
-does not show up in the process list.
+   Or, if your edition offers it, upload it in the GUI under
+   **Setup > Maintenance > Extension packages**.
+3. Activate changes.
 
-## Structure
+## Configuration
+
+### 1. Create an API key in Immich
+
+Log in to Immich as an **administrator**, open **Account Settings > API Keys > New API
+Key** and grant at least these permissions:
+
+| Permission | Used for |
+|---|---|
+| `server.storage` | Immich Storage |
+| `server.statistics` | Immich Statistics (admin only) |
+| `server.about` | Immich Version (running version) |
+| `server.versionCheck` | Immich Version (latest release) |
+| `queue.read` | Immich Job services (admin only; `job.read` on Immich < 2.4) |
+
+### 2. Create the special agent rule
+
+Go to **Setup > Agents > Other integrations > Immich** and create a rule for the Checkmk
+host that represents your Immich server:
+
+| Field | Description |
+|---|---|
+| Hostname or IP address | Address of the Immich server. If empty, the IP address of the Checkmk host is used. |
+| Port | Immich port, default `2283` |
+| Protocol | `http` or `https` |
+| API key | The key from step 1. It can be taken from the Checkmk password store. |
+| Disable SSL certificate verification | For HTTPS with self-signed certificates |
+
+The API key is handed to the agent as a reference to the Checkmk password store, so it
+never appears in plain text on the command line or in the process list.
+
+### 3. Discover services
+
+Run a service discovery on the host and activate changes.
+
+### Adjusting thresholds
+
+Under **Setup > Services > Service monitoring rules** you find:
+
+- **Immich storage usage** - levels for disk usage in %
+- **Immich job queues** - levels for failed and waiting jobs. Use the **Queue**
+  condition to set different levels for individual queues, e.g. more relaxed levels for
+  `Thumbnail Generation` during large imports.
+
+## Troubleshooting
+
+Show the raw agent output as the site user:
+
+    cmk -d <hostname>
+
+Each section (`<<<immich_storage>>>`, `<<<immich_jobs>>>`, ...) contains one line of
+JSON. An `{"error": ...}` entry shows what went wrong:
+
+| Error | Cause |
+|---|---|
+| `HTTP 401 Unauthorized` | API key is wrong or was deleted |
+| `HTTP 403 Forbidden` | API key lacks a permission (see table above) or does not belong to an admin |
+| Connection refused / timed out | Wrong address, port or protocol |
+
+**"Latest release unknown"** in Immich Version means Immich has not reported a release
+version, usually because the version check is disabled in the Immich server settings.
+Note that Immich refreshes this information on its own schedule, so a new release may
+show up with a delay of a few days.
+
+## Upgrading from 1.0.x
+
+Version 1.1.0 changed the format of the threshold rules. Existing rules are migrated
+automatically and service names are unchanged, so no rediscovery is needed. The default
+for failed jobs changed from CRIT at the first failed job to WARN at 1 / CRIT at 10.
+
+## Changelog
+
+### 1.1.0
+
+- Storage: custom threshold rules no longer crash the check; used/free/total in bytes
+- Job queues: new `/api/queues` endpoint with fallback, per-queue thresholds, API errors
+  as UNKNOWN, paused queues shown
+- Version: no false WARN when the version check is disabled or the running version is
+  newer than the reported release
+- API key passed via the Checkmk password store instead of plain text
+- Graphs and perfometers for all metrics
+
+### 1.0.1
+
+- Initial release
+
+## Development
 
     local/lib/python3/cmk_addons/plugins/immich/
-    ├── agent_based/
-    │   ├── immich_storage.py
-    │   ├── immich_jobs.py
-    │   ├── immich_version.py
-    │   └── immich_statistics.py
-    ├── graphing/
-    │   └── immich.py                # metric, graph and perfometer definitions
-    ├── rulesets/
-    │   ├── special_agent.py         # rule: host/port/protocol/API key
-    │   └── check_parameters.py      # rules: storage and job thresholds
-    ├── server_side_calls/
-    │   └── special_agent.py         # builds the agent command line from the rule
-    └── libexec/
-        └── agent_immich             # the special agent script (Python, stdlib + cmk.password_store)
+    ├── agent_based/           # section parsing and check plugins
+    ├── graphing/              # metrics, graphs and perfometers
+    ├── libexec/agent_immich   # the special agent (Python, stdlib + cmk.password_store)
+    ├── rulesets/              # rules for the special agent and the thresholds
+    └── server_side_calls/     # builds the agent command line from the rule
 
-## Testing the agent manually
-
-Inside the Checkmk site:
+Run the agent manually as the site user:
 
     ~/local/lib/python3/cmk_addons/plugins/immich/libexec/agent_immich \
         immich.example.com --port 2283 --api-key <KEY>
 
-Or show the full command line Checkmk uses (API key masked):
+To build the package, copy `local/lib/python3/cmk_addons/plugins/immich/` into
+`~/local/lib/python3/cmk_addons/plugins/immich/` of a Checkmk site, then:
 
-    cmk -D <hostname>
-
-## Building the .mkp yourself
-
-Copy the `local/` directory into a running Checkmk site under
-`~/local/lib/python3/cmk_addons/plugins/immich/`, then inside the site:
-
-    mkp template immich > manifest.json
-    # edit manifest.json (author, description, version, etc.)
-    mkp package manifest.json
+    mkp template immich > manifest
+    # edit manifest (version, author, description, ...)
+    mkp package manifest
 
 ## License
 
-MIT
+GNU General Public License v2.0, see [LICENSE](LICENSE). The plugin uses the
+Checkmk plug-in APIs, which are licensed under GPL v2.
