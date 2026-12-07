@@ -5,7 +5,8 @@ server through its REST API: storage usage, background job queues, available upd
 library statistics. Graphs and perfometers are included.
 
 No agent is needed on the Immich host. Checkmk queries the Immich API directly with an
-API key.
+API key, so it works with any Immich installation: Docker / Docker Compose (the officially
+recommended setup), Kubernetes or bare metal.
 
 ## Services
 
@@ -91,6 +92,14 @@ host that represents your Immich server:
 
 The API key is handed to the agent as a reference to the Checkmk password store, so it
 never appears in plain text on the command line or in the process list.
+
+**Immich in Docker:** The Checkmk server must be able to reach the Immich API, i.e. the
+port published by the `immich-server` container (default `2283`) on the Docker host. If
+Immich is behind a reverse proxy, enter the proxy's hostname with protocol `https` and
+port `443` instead. If you already monitor your Docker host with Checkmk's Docker
+integration, you can attach the rule to the piggyback host of the `immich_server`
+container. Piggyback hosts usually have no IP address, so fill in the **Hostname or IP
+address** field in that case.
 
 ### 3. Discover services
 
