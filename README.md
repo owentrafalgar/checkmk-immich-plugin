@@ -26,6 +26,20 @@ Example output:
 If the Immich API is unreachable or the API key is rejected, the services go UNKNOWN and
 show the error (for example `HTTP 401 Unauthorized`).
 
+## Screenshots
+
+Services (excerpt; there is one job service per queue, 19 on Immich 3.4):
+
+![Immich services in Checkmk](docs/screenshots/services.png)
+
+Storage graphs:
+
+![Immich storage graphs](docs/screenshots/graph.png)
+
+Special agent rule:
+
+![Immich special agent rule](docs/screenshots/rule.png)
+
 ## Requirements
 
 - Checkmk **2.5.0p12** or newer (Community and commercial editions). The agent uses the
