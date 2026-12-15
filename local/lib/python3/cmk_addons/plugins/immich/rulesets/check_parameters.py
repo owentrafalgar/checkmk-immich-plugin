@@ -7,6 +7,8 @@ from cmk.rulesets.v1.form_specs import (
     LevelDirection,
     Percentage,
     SimpleLevels,
+    TimeMagnitude,
+    TimeSpan,
 )
 from cmk.rulesets.v1.rule_specs import CheckParameters, HostAndItemCondition, HostCondition, Topic
 
@@ -73,9 +75,39 @@ rule_spec_immich_jobs = CheckParameters(
             "waiting": DictElement(
                 parameter_form=SimpleLevels(
                     title=Title("Levels for waiting jobs"),
+                    help_text=Help(
+                        "By default the number of waiting jobs is not alerted on: long queues are"
+                        " normal after large imports or when a job is run for all assets."
+                        " Stalled and long paused queues are detected separately."
+                    ),
                     level_direction=LevelDirection.UPPER,
                     form_spec_template=Integer(),
                     prefill_fixed_levels=DefaultValue((100, 1000)),
+                )
+            ),
+            "stalled": DictElement(
+                parameter_form=SimpleLevels(
+                    title=Title("Levels for stalled queues"),
+                    help_text=Help(
+                        "How long jobs may be waiting while no job of the queue is active and the"
+                        " queue is not paused."
+                    ),
+                    level_direction=LevelDirection.UPPER,
+                    form_spec_template=TimeSpan(
+                        displayed_magnitudes=[TimeMagnitude.HOUR, TimeMagnitude.MINUTE]
+                    ),
+                    prefill_fixed_levels=DefaultValue((1800.0, 7200.0)),
+                )
+            ),
+            "paused": DictElement(
+                parameter_form=SimpleLevels(
+                    title=Title("Levels for paused queues"),
+                    help_text=Help("How long a queue may stay paused while jobs are waiting."),
+                    level_direction=LevelDirection.UPPER,
+                    form_spec_template=TimeSpan(
+                        displayed_magnitudes=[TimeMagnitude.DAY, TimeMagnitude.HOUR]
+                    ),
+                    prefill_fixed_levels=DefaultValue((86400.0, 604800.0)),
                 )
             ),
         },

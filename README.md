@@ -13,7 +13,7 @@ recommended setup), Kubernetes or bare metal.
 | Service | What it shows | Default state logic |
 |---|---|---|
 | **Immich Storage** | Disk usage of the Immich library volume in % and bytes (used / free / total) | WARN at 80 %, CRIT at 90 % |
-| **Immich Job \<queue\>** | One service per background queue (Thumbnail Generation, Metadata Extraction, Facial Recognition, Smart Search, ...): active, waiting, delayed and failed jobs, paused state | Failed: WARN at 1, CRIT at 10. Waiting: WARN at 100, CRIT at 1000 |
+| **Immich Job \<queue\>** | One service per background queue (Thumbnail Generation, Metadata Extraction, Facial Recognition, Smart Search, ...): active, waiting, delayed and failed jobs, paused state | Failed: WARN at 1, CRIT at 10. Stalled (jobs waiting, none active, not paused): WARN after 30 min, CRIT after 2 h. Paused with jobs waiting: WARN after 1 day, CRIT after 7 days. The number of waiting jobs is not alerted on by default |
 | **Immich Version** | Running version and the latest release reported by Immich's built-in version check | WARN if a newer release is available |
 | **Immich Statistics** | Number of photos and videos, total library size | Always OK (informational, with metrics) |
 
@@ -110,9 +110,15 @@ Run a service discovery on the host and activate changes.
 Under **Setup > Services > Service monitoring rules** you find:
 
 - **Immich storage usage** - levels for disk usage in %
-- **Immich job queues** - levels for failed and waiting jobs. Use the **Queue**
-  condition to set different levels for individual queues, e.g. more relaxed levels for
-  `Thumbnail Generation` during large imports.
+- **Immich job queues** - levels for failed jobs, for how long a queue may be stalled
+  or paused, and optional levels for the number of waiting jobs. Use the **Queue**
+  condition to set different levels for individual queues.
+
+Long queues are normal in Immich: a large upload, running a job for all assets or changing
+the machine learning model can queue tens of thousands of jobs that take hours to finish.
+That is why the plugin does not alert on the queue length by default, but on queues that
+stop making progress: jobs are waiting, none is active and the queue is not paused. A
+queue that has been paused for a long time while jobs are waiting is reported as well.
 
 ## Troubleshooting
 
@@ -134,6 +140,13 @@ version, usually because the version check is disabled in the Immich server sett
 Note that Immich refreshes this information on its own schedule, so a new release may
 show up with a delay of a few days.
 
+## Upgrading from 1.1.x
+
+Version 1.2.0 no longer alerts on the number of waiting jobs by default; stalled and long
+paused queues are reported instead. If you want the old behaviour, set **Levels for
+waiting jobs** in the **Immich job queues** rule (for example 100 / 1000). Existing rules
+keep working unchanged.
+
 ## Upgrading from 1.0.x
 
 Version 1.1.0 changed the format of the threshold rules. Existing rules are migrated
@@ -141,6 +154,14 @@ automatically and service names are unchanged, so no rediscovery is needed. The 
 for failed jobs changed from CRIT at the first failed job to WARN at 1 / CRIT at 10.
 
 ## Changelog
+
+### 1.2.0
+
+- Job queues: no default levels on the number of waiting jobs any more; long queues after
+  imports or "run all" jobs no longer raise alerts
+- Job queues: new detection of stalled queues (jobs waiting, none active, not paused;
+  default WARN after 30 min, CRIT after 2 h) and of queues paused with jobs waiting
+  (default WARN after 1 day, CRIT after 7 days), both configurable per queue
 
 ### 1.1.0
 
