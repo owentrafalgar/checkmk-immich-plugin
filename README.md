@@ -47,7 +47,9 @@ Special agent rule:
   `cmk.password_store` API introduced in 2.5.0.
 - Immich **2.4** or newer recommended. The plugin uses `GET /api/queues`; older servers
   automatically fall back to the deprecated `GET /api/jobs`.
-- Tested with Immich v3.3 and v3.4 on Checkmk 2.5.0p18 and 2.5.0p22.
+- Tested with Immich v3.3, v3.4 and v4.0 on Checkmk 2.5.0p18, 2.5.0p22 and 2.5.0p24.
+  Immich v4 works without changes: all endpoints and response fields the plugin uses are
+  unchanged in the v4 API, and all 19 v4 job queues are discovered.
 
 ## Installation
 
